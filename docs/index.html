@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JDK HttpClient vs Apache HttpClient 5 — POC</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --surface: #ffffff; --ink: #1d1d1b; --muted: #66645e; --line: #e4e1da;
+    --code-bg: #f4f2ee; --jdk: #b4561f; --jdk-soft: #fbeee5; --apache: #2c5d9e; --apache-soft: #e8eff9;
+    --good: #2f7a3f; --warn: #9a6a00; --bad: #a83232;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a3a097; --line: #34332f;
+      --code-bg: #26251f; --jdk: #f0965c; --jdk-soft: #3a261a; --apache: #82aef0; --apache-soft: #1c2a3e;
+      --good: #7fcf8d; --warn: #e0b54f; --bad: #f08a8a;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161614; --surface: #1f1f1c; --ink: #ecebe6; --muted: #a3a097; --line: #34332f;
+    --code-bg: #26251f; --jdk: #f0965c; --jdk-soft: #3a261a; --apache: #82aef0; --apache-soft: #1c2a3e;
+    --good: #7fcf8d; --warn: #e0b54f; --bad: #f08a8a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-inline: 16px; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding-block: 40px 80px; }
+  h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); line-height: 1.2; margin: 0 0 .4em; letter-spacing: -0.01em; }
+  h2 { font-size: 1.45rem; margin: 2.6em 0 .6em; padding-top: .4em; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.1rem; margin: 2em 0 .5em; }
+  p, li { max-width: 75ch; }
+  a { color: var(--apache); }
+  .lede { color: var(--muted); font-size: 1.1rem; }
+  code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .86em; }
+  :not(pre) > code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; margin: 0;
+        line-height: 1.5; border: 1px solid var(--line); }
+  .tag { display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+         padding: 2px 8px; border-radius: 99px; }
+  .tag.jdk { color: var(--jdk); background: var(--jdk-soft); }
+  .tag.apache { color: var(--apache); background: var(--apache-soft); }
+  nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin: 24px 0; }
+  nav.toc ol { columns: 2 260px; margin: 0; padding-left: 1.2em; }
+  nav.toc li { break-inside: avoid; }
+  .tldr { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 24px 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .card.jdk { border-top: 4px solid var(--jdk); }
+  .card.apache { border-top: 4px solid var(--apache); }
+  .card h3 { margin-top: 0; }
+  .card ul { padding-left: 1.2em; margin: 0; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: .93rem; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--code-bg); }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .y { color: var(--good); font-weight: 600; } .p { color: var(--warn); font-weight: 600; } .n { color: var(--bad); font-weight: 600; }
+  .scenario { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 20px 20px; margin: 22px 0; }
+  .scenario > h3 { margin-top: 18px; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; margin-top: 12px; }
+  .pair > div { min-width: 0; }
+  .pair .label { margin-bottom: 6px; }
+  .out { margin-top: 12px; }
+  .out pre { background: transparent; border-style: dashed; font-size: .8em; color: var(--muted); }
+  .take { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--good); background: var(--code-bg); border-radius: 0 6px 6px 0; }
+  .callout { padding: 12px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+  .muted { color: var(--muted); }
+  footer { margin-top: 60px; color: var(--muted); font-size: .88rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <span class="tag jdk">java.net.http</span> <span class="tag apache">Apache HttpClient 5.4</span>
+  <h1>JDK HttpClient vs Apache HttpClient 5</h1>
+  <p class="lede">A runnable proof of concept that implements the same 14 HTTP scenarios with both clients against an
+    embedded local server. Each scenario prints its result, so you can compare the code and the behaviour side by side.</p>
+</header>
+
+<nav class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#tldr">TL;DR: which one?</a></li>
+    <li><a href="#run">Build &amp; run</a></li>
+    <li><a href="#layout">Project layout</a></li>
+    <li><a href="#matrix">Feature matrix</a></li>
+    <li><a href="#scenarios">The 14 scenarios, side by side</a></li>
+    <li><a href="#bench">Micro-benchmark</a></li>
+    <li><a href="#decide">Decision guide</a></li>
+    <li><a href="#gotchas">Gotchas found while building this</a></li>
+  </ol>
+</nav>
+
+<!-- ======================================================================= -->
+<h2 id="tldr">1. TL;DR: which one?</h2>
+<div class="tldr">
+  <div class="card jdk">
+    <h3>Pick the <span style="color:var(--jdk)">JDK HttpClient</span> when…</h3>
+    <ul>
+      <li>You want <strong>zero dependencies</strong>: no CVE upgrades to chase and no version conflicts.</li>
+      <li>You mostly make simple REST/JSON calls with timeouts and redirects.</li>
+      <li>You need <strong>HTTP/2</strong> with the least setup, or a <code>CompletableFuture</code>/reactive <code>Flow</code> API.</li>
+      <li>Your traffic per host is moderate and the downstream service can absorb bursts of connections.</li>
+    </ul>
+  </div>
+  <div class="card apache">
+    <h3>Pick <span style="color:var(--apache)">Apache HttpClient 5</span> when…</h3>
+    <ul>
+      <li>You need <strong>connection-pool control</strong> (max per host, TTL, eviction, stats) for high-volume service-to-service calls.</li>
+      <li>You want <strong>built-in retries, gzip, multipart, cookies per context, interceptors</strong> without writing them yourself.</li>
+      <li>You need granular timeouts (connect / socket / pool-wait / response) or auth beyond Basic.</li>
+      <li>You're already on Spring, AWS SDK, etc., where Apache is a first-class, well-instrumented option.</li>
+    </ul>
+  </div>
+</div>
+<p class="callout"><strong>Rule of thumb:</strong> start with the JDK client for straightforward integrations. Move to Apache
+  when you need to <em>govern</em> traffic (pool limits, retries, interceptors) or you notice yourself rewriting those features by hand.
+  This POC shows that the JDK client needs hand-written code in 5 of the 14 scenarios.</p>
+
+<!-- ======================================================================= -->
+<h2 id="run">2. Build &amp; run</h2>
+<p>Prerequisites: <strong>JDK 21+</strong> (records, text blocks, virtual threads, <code>AutoCloseable</code> HttpClient) and <strong>Maven 3.9+</strong>.
+  The demos call only <code>127.0.0.1</code>, so no internet access is needed once dependencies are downloaded.</p>
+<pre>mvn package                                   # builds target/http-clients-poc.jar (fat jar)
+
+java -jar target/http-clients-poc.jar         # run every scenario + benchmark (~15 s)
+java -jar target/http-clients-poc.jar list    # list scenario ids
+java -jar target/http-clients-poc.jar retries pooling bench   # run selected scenarios
+
+mvn -q compile exec:java -Dexec.args="compression"            # alternative without packaging</pre>
+
+<!-- ======================================================================= -->
+<h2 id="layout">3. Project layout</h2>
+<pre>pom.xml                                    httpclient5 5.4.1 (+ slf4j-nop to silence logging)
+docs/index.html                            this page (the only documentation)
+src/main/java/poc/
+  App.java                                 runner: starts server, runs each scenario on both clients, benchmark
+  ClientDemos.java                         the shared interface: one method per scenario
+  Out.java                                 console formatting
+  server/LocalTestServer.java              embedded JDK HttpServer with one endpoint per capability
+  jdk/JdkDemos.java                        all scenarios using java.net.http.HttpClient
+  apache/ApacheDemos.java                  all scenarios using Apache HttpClient 5 (classic + async)</pre>
+<p>To compare one feature, open <code>JdkDemos</code> and <code>ApacheDemos</code> side by side. Methods are numbered and in the same order.</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Server endpoint</th><th>Behaviour</th><th>Used by</th></tr></thead>
+  <tbody>
+    <tr><td><code>/hello</code>, <code>/echo</code>, <code>/headers</code></td><td>Greeting; echoes body + content-type; echoes request headers</td><td>get, post, interceptors</td></tr>
+    <tr><td><code>/slow?ms=N</code></td><td>Sleeps N ms before responding</td><td>async, timeouts</td></tr>
+    <tr><td><code>/conn?ms=N</code></td><td>Returns the client's TCP port, so distinct values = distinct connections</td><td>pooling, bench</td></tr>
+    <tr><td><code>/redirect</code></td><td>302 → <code>/hello</code></td><td>redirects</td></tr>
+    <tr><td><code>/flaky?fails=N&amp;key=K</code></td><td>503 for the first N calls per key, then 200</td><td>retries</td></tr>
+    <tr><td><code>/cookie/set</code>, <code>/cookie/check</code></td><td>Sets a session cookie; reports the Cookie header received</td><td>cookies</td></tr>
+    <tr><td><code>/secure</code></td><td>Basic auth (<code>user</code>/<code>pass</code>), 401 + <code>WWW-Authenticate</code> challenge otherwise</td><td>auth</td></tr>
+    <tr><td><code>/gzip</code></td><td>9000-byte body, gzipped only if the client sent <code>Accept-Encoding: gzip</code></td><td>compression</td></tr>
+    <tr><td><code>/stream</code></td><td>Chunked: one line every 200 ms</td><td>streaming</td></tr>
+    <tr><td><code>/upload</code></td><td>Parses multipart part names</td><td>multipart</td></tr>
+    <tr><td><code>/status/{code}</code></td><td>Responds with the given status</td><td>errors</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="matrix">4. Feature matrix</h2>
+<p class="muted"><span class="y">●</span> built in &nbsp; <span class="p">◐</span> partial / manual workaround &nbsp; <span class="n">○</span> not available</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Capability</th><th>JDK HttpClient (21)</th><th>Apache HttpClient 5.4</th></tr></thead>
+  <tbody>
+    <tr><td>Dependencies</td><td><span class="y">●</span> None, part of <code>java.net.http</code></td><td><span class="p">◐</span> httpclient5 + httpcore5 + httpcore5-h2 + slf4j-api ≈ 2.1&nbsp;MB</td></tr>
+    <tr><td>Sync API</td><td><span class="y">●</span> <code>send()</code></td><td><span class="y">●</span> Classic <code>CloseableHttpClient</code> with response handlers</td></tr>
+    <tr><td>Async API</td><td><span class="y">●</span> <code>sendAsync()</code> → <code>CompletableFuture</code></td><td><span class="y">●</span> <code>CloseableHttpAsyncClient</code> → <code>Future</code> + <code>FutureCallback</code> (adapter needed for CF)</td></tr>
+    <tr><td>Reactive streams body</td><td><span class="y">●</span> <code>Flow.Publisher</code>/<code>Subscriber</code> body handlers</td><td><span class="y">●</span> Async consumers/producers (own API); reactive module available</td></tr>
+    <tr><td>HTTP/2</td><td><span class="y">●</span> Default, with ALPN; h2c upgrade</td><td><span class="p">◐</span> Async client only (classic is HTTP/1.1)</td></tr>
+    <tr><td>Immutable, thread-safe requests</td><td><span class="y">●</span> <code>HttpRequest</code> is immutable</td><td><span class="p">◐</span> Request objects are mutable; build one per call</td></tr>
+    <tr><td>Timeouts</td><td><span class="p">◐</span> connect + per-request total</td><td><span class="y">●</span> connect, socket (read idle), pool wait, response; per-request override</td></tr>
+    <tr><td>Redirects</td><td><span class="y">●</span> Off by default; <code>NEVER/NORMAL/ALWAYS</code></td><td><span class="y">●</span> On by default; max redirects, circular check, redirect chain in context</td></tr>
+    <tr><td>Retries</td><td><span class="n">○</span> Write your own loop</td><td><span class="y">●</span> <code>DefaultHttpRequestRetryStrategy</code>: I/O errors, 429/503, <code>Retry-After</code></td></tr>
+    <tr><td>Cookies</td><td><span class="y">●</span> <code>CookieHandler</code> per client</td><td><span class="y">●</span> <code>CookieStore</code> per client <em>or per request context</em></td></tr>
+    <tr><td>Authentication</td><td><span class="p">◐</span> <code>Authenticator</code>: Basic only</td><td><span class="y">●</span> Basic, Digest, Bearer; scoped credentials, auth cache (NTLM/SPNEGO deprecated)</td></tr>
+    <tr><td>Interceptors / middleware</td><td><span class="n">○</span> Wrap <code>send()</code> yourself</td><td><span class="y">●</span> Request/response interceptors and exec-chain handlers</td></tr>
+    <tr><td>Gzip/deflate</td><td><span class="n">○</span> Set header, decompress manually</td><td><span class="y">●</span> Transparent (classic); can be disabled</td></tr>
+    <tr><td>Multipart upload</td><td><span class="n">○</span> Hand-build the body</td><td><span class="y">●</span> <code>MultipartEntityBuilder</code></td></tr>
+    <tr><td>Connection pool control</td><td><span class="n">○</span> Internal; only JVM-wide system properties, no per-host cap for HTTP/1.1</td><td><span class="y">●</span> max total / per route, TTL, validate-after-inactivity, idle eviction, stats</td></tr>
+    <tr><td>Proxy</td><td><span class="y">●</span> <code>ProxySelector</code></td><td><span class="y">●</span> Proxy host, route planner, proxy auth</td></tr>
+    <tr><td>TLS customisation</td><td><span class="y">●</span> <code>SSLContext</code>, <code>SSLParameters</code></td><td><span class="y">●</span> <code>SSLContext</code>, TLS strategy, hostname verifier, per-route TLS config</td></tr>
+    <tr><td>4xx/5xx as exceptions</td><td>Never; you check <code>statusCode()</code></td><td>Your choice: custom handler or <code>BasicHttpClientResponseHandler</code> (throws)</td></tr>
+    <tr><td>Lifecycle</td><td><code>close()</code> since JDK 21; <code>shutdown()</code>/<code>awaitTermination()</code></td><td><code>close()</code> / <code>close(CloseMode.GRACEFUL)</code>; async client needs <code>start()</code></td></tr>
+    <tr><td>Ecosystem</td><td>Spring <code>JdkClientHttpRequestFactory</code>, many SDKs</td><td>Spring <code>HttpComponentsClientHttpRequestFactory</code>, AWS SDK, Micrometer metrics binders</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="scenarios">5. The 14 scenarios, side by side</h2>
+<p>Snippets are trimmed from the source. Output blocks are real output from <code>java -jar target/http-clients-poc.jar</code>.</p>
+
+<!-- 1 -->
+<section class="scenario" id="s-get">
+<h3>1 · Simple synchronous GET <span class="muted">(<code>get</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>try (HttpClient client = HttpClient.newHttpClient()) {
+  HttpRequest req = HttpRequest.newBuilder(uri).GET().build();
+  HttpResponse&lt;String&gt; resp =
+      client.send(req, BodyHandlers.ofString());
+  resp.statusCode(); resp.body();
+}</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>try (CloseableHttpClient client = HttpClients.createDefault()) {
+  String body = client.execute(new HttpGet(uri),
+      r -&gt; EntityUtils.toString(r.getEntity()));
+}</pre></div>
+</div>
+<div class="out"><pre>[JDK]    status=200 version=HTTP_1_1 body=Hello from local server (GET)
+[Apache] status=200 version=HTTP/1.1 body=Hello from local server (GET)</pre></div>
+<p class="take">Both are concise. Use Apache's <strong>response-handler</strong> overload: it always releases the connection. The older
+  <code>execute(request)</code> that returns a <code>CloseableHttpResponse</code> leaks connections if you forget to close the response.</p>
+</section>
+
+<!-- 2 -->
+<section class="scenario" id="s-post">
+<h3>2 · POST JSON <span class="muted">(<code>post</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>HttpRequest.newBuilder(uri)
+  .header("Content-Type", "application/json")
+  .POST(BodyPublishers.ofString(json))
+  .build();</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>HttpPost post = new HttpPost(uri);
+post.setEntity(new StringEntity(json,
+    ContentType.APPLICATION_JSON));</pre></div>
+</div>
+<p class="take">Equivalent. Neither client maps JSON; pair either with Jackson or Gson. Apache adds <code>charset=UTF-8</code> to the content type automatically.</p>
+</section>
+
+<!-- 3 -->
+<section class="scenario" id="s-async">
+<h3>3 · Async / concurrent requests <span class="muted">(<code>async</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>client.sendAsync(req, BodyHandlers.ofString())
+      .thenApply(HttpResponse::body);   // CompletableFuture</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>CloseableHttpAsyncClient c = HttpAsyncClients.custom()
+    .setConnectionManager(PoolingAsyncClientConnectionManagerBuilder
+        .create().setMaxConnPerRoute(20).build()).build();
+c.start();                                  // required!
+c.execute(SimpleRequestBuilder.get(uri).build(),
+          new FutureCallback&lt;&gt;() { ... });  // adapt to CF</pre></div>
+</div>
+<div class="out"><pre>[JDK]    10 x 300ms requests completed in 317 ms
+[Apache] 10 x 300ms requests completed in 339 ms</pre></div>
+<p class="take">The JDK's async API is cleaner: it returns <code>CompletableFuture</code> natively from the same client object. Apache uses a separate
+  async client, an explicit <code>start()</code> call, and a callback-to-CF adapter (see <code>ApacheDemos.execute</code>). With virtual threads (JDK 21+),
+  blocking calls from many threads are often simpler than either async API.</p>
+</section>
+
+<!-- 4 -->
+<section class="scenario" id="s-timeouts">
+<h3>4 · Timeouts <span class="muted">(<code>timeouts</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>HttpClient.newBuilder()
+  .connectTimeout(Duration.ofSeconds(2)).build();
+HttpRequest.newBuilder(uri)
+  .timeout(Duration.ofMillis(500)).build();
+// -&gt; HttpTimeoutException</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>ConnectionConfig.custom()
+  .setConnectTimeout(Timeout.ofSeconds(2))
+  .setSocketTimeout(Timeout.ofSeconds(5)).build();
+RequestConfig.custom()
+  .setConnectionRequestTimeout(Timeout.ofSeconds(1))
+  .setResponseTimeout(Timeout.ofMillis(500)).build();
+// -&gt; SocketTimeoutException</pre></div>
+</div>
+<div class="out"><pre>[JDK]    HttpTimeoutException after 501 ms: request timed out
+[Apache] SocketTimeoutException after 502 ms: Read timed out</pre></div>
+<p class="take">Apache exposes four distinct timeouts. The <strong>pool-wait</strong> timeout matters under load: without it, threads queue indefinitely for a connection.
+  The JDK request timeout covers only the time until response headers arrive. Reading a slow body after that point has no timeout.</p>
+</section>
+
+<!-- 5 -->
+<section class="scenario" id="s-redirects">
+<h3>5 · Redirects <span class="muted">(<code>redirects</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>HttpClient.newBuilder()
+  .followRedirects(HttpClient.Redirect.NORMAL)
+  .build();
+resp.uri();               // final URI
+resp.previousResponse();  // the 302</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>// follows by default; opt out per request:
+get.setConfig(RequestConfig.custom()
+    .setRedirectsEnabled(false).build());
+HttpClientContext ctx = HttpClientContext.create();
+client.execute(get, ctx, handler);
+ctx.getRedirectLocations().getAll();</pre></div>
+</div>
+<div class="out"><pre>[JDK]    default (NEVER) -&gt; 302 ;  Redirect.NORMAL -&gt; 200 finalUri=/hello previous=302 /redirect
+[Apache] redirectsEnabled=false -&gt; 302 ;  default -&gt; 200 redirectChain=[http://127.0.0.1:…/hello]</pre></div>
+<p class="take">The <strong>defaults are opposite</strong>. The JDK never follows redirects unless configured, and Apache follows them by default. Keep this in mind when migrating between them.</p>
+</section>
+
+<!-- 6 -->
+<section class="scenario" id="s-retries">
+<h3>6 · Retries on 503 <span class="muted">(<code>retries</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>for (int attempt = 1; attempt &lt;= 4; attempt++) {
+  resp = client.send(req, BodyHandlers.ofString());
+  if (resp.statusCode() != 503
+      &amp;&amp; resp.statusCode() != 429) break;
+  Thread.sleep(200L * attempt);
+}</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>HttpClients.custom()
+  .setRetryStrategy(new DefaultHttpRequestRetryStrategy(
+      3, TimeValue.ofMilliseconds(200)))
+  .build();</pre></div>
+</div>
+<div class="out"><pre>[JDK]    attempt 1 -&gt; 503, attempt 2 -&gt; 503, final status=200 succeeded on attempt 3
+[Apache] final status=200 succeeded on attempt 3   (no retry code)</pre></div>
+<p class="take">Apache only retries <strong>idempotent</strong> methods and honours <code>Retry-After</code>. To get the same with the JDK client, you need your own loop or a library such as Resilience4j.</p>
+</section>
+
+<!-- 7 -->
+<section class="scenario" id="s-cookies">
+<h3>7 · Cookies <span class="muted">(<code>cookies</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>CookieManager cm = new CookieManager(null,
+    CookiePolicy.ACCEPT_ALL);
+HttpClient.newBuilder().cookieHandler(cm).build();</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>BasicCookieStore store = new BasicCookieStore();
+HttpClients.custom().setDefaultCookieStore(store).build();
+// or per request: context.setCookieStore(userStore)</pre></div>
+</div>
+<div class="out"><pre>[both] server saw Cookie: session=abc123</pre></div>
+<p class="take">Both work. Apache can attach a separate cookie store to each request context, so one shared pooled client can hold many user sessions. The JDK client ties cookies to the client instance.</p>
+</section>
+
+<!-- 8 -->
+<section class="scenario" id="s-auth">
+<h3>8 · Basic authentication <span class="muted">(<code>auth</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>HttpClient.newBuilder().authenticator(new Authenticator() {
+  protected PasswordAuthentication getPasswordAuthentication() {
+    return new PasswordAuthentication("user", "pass".toCharArray());
+  }}).build();
+// or preemptive: .header("Authorization", "Basic …")</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>BasicCredentialsProvider cp = new BasicCredentialsProvider();
+cp.setCredentials(new AuthScope("127.0.0.1", port),
+    new UsernamePasswordCredentials("user", "pass".toCharArray()));
+HttpClients.custom().setDefaultCredentialsProvider(cp).build();</pre></div>
+</div>
+<div class="out"><pre>[JDK]    Authenticator -&gt; 200 welcome, user ;  preemptive header -&gt; 200
+[Apache] CredentialsProvider -&gt; 200 welcome, user</pre></div>
+<p class="take">For bearer tokens or API keys, both clients just set a header, which is how most modern APIs work. Apache's advantage is challenge-based auth:
+  Digest, credentials scoped per host and realm, and an auth cache.</p>
+</section>
+
+<!-- 9 -->
+<section class="scenario" id="s-interceptors">
+<h3>9 · Interceptors / middleware <span class="muted">(<code>interceptors</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>// No API: wrap send() in your own decorator
+static HttpResponse&lt;String&gt; send(HttpClient c, HttpRequest.Builder b) {
+  HttpRequest r = b.header("X-Request-Id", id()).build();
+  long t0 = System.nanoTime();
+  var resp = c.send(r, BodyHandlers.ofString());
+  log(r, resp, t0);
+  return resp;
+}</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>HttpClients.custom()
+  .addRequestInterceptorFirst((HttpRequestInterceptor)
+      (req, entity, ctx) -&gt; req.addHeader("X-Request-Id", id()))
+  .addResponseInterceptorLast((HttpResponseInterceptor)
+      (resp, entity, ctx) -&gt; log(resp))
+  .addExecInterceptorFirst("timing", (req, scope, chain) -&gt; {
+      long t0 = System.nanoTime();
+      var resp = chain.proceed(req, scope);
+      log(req, resp, t0); return resp; })
+  .build();</pre></div>
+</div>
+<div class="out"><pre>[JDK]    decorator: GET /headers -&gt; 200 in 3 ms ; server saw: X-client: jdk-poc ; X-request-id: 23a5df5b
+[Apache] exec interceptor: GET /headers -&gt; 200 in 2 ms ; server saw: X-client: apache-poc ; X-request-id: da9b6f72</pre></div>
+<p class="take">Apache interceptors run for every call, including redirects and retries, and callers can't bypass them. A JDK decorator only covers code that goes through it.
+  This matters for tracing, auth-token refresh, and metrics.</p>
+</section>
+
+<!-- 10 -->
+<section class="scenario" id="s-streaming">
+<h3>10 · Streaming a chunked response <span class="muted">(<code>streaming</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>HttpResponse&lt;Stream&lt;String&gt;&gt; r =
+    client.send(req, BodyHandlers.ofLines());
+try (Stream&lt;String&gt; lines = r.body()) {
+  lines.forEach(System.out::println);
+}</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>client.execute(get, resp -&gt; {
+  try (var in = new BufferedReader(new InputStreamReader(
+          resp.getEntity().getContent(), UTF_8))) {
+    in.lines().forEach(System.out::println);
+  }
+  return null;
+});</pre></div>
+</div>
+<div class="out"><pre>[both] +3 ms event-1, +202 ms event-2, +402 ms event-3, +603 ms event-4, +803 ms event-5</pre></div>
+<p class="take">Both stream incrementally. The JDK has more built-in body handlers: <code>ofLines</code>, <code>ofInputStream</code>, <code>ofFile</code>, and <code>ofPublisher</code>.
+  Apache's async client has non-blocking consumers for very large or long-lived streams.</p>
+</section>
+
+<!-- 11 -->
+<section class="scenario" id="s-compression">
+<h3>11 · Gzip compression <span class="muted">(<code>compression</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>var r = client.send(HttpRequest.newBuilder(uri)
+    .header("Accept-Encoding", "gzip").build(),
+    BodyHandlers.ofByteArray());
+byte[] body = r.body();
+if ("gzip".equals(r.headers()
+      .firstValue("Content-Encoding").orElse("")))
+  body = new GZIPInputStream(
+      new ByteArrayInputStream(body)).readAllBytes();</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>// nothing to do: sends Accept-Encoding and
+// decompresses transparently
+client.execute(new HttpGet(uri),
+    r -&gt; EntityUtils.toByteArray(r.getEntity()));</pre></div>
+</div>
+<div class="out"><pre>[JDK]    no Accept-Encoding -&gt; wire=9000 bytes ; manual gzip -&gt; wire=107 bytes, decoded=9000
+[Apache] automatic gzip -&gt; wire=107 bytes, decoded=9000 bytes</pre></div>
+<p class="take">Here the payload compresses 84×. A JDK client left at its defaults transfers uncompressed bodies without any warning. That cost goes unnoticed until someone looks at bandwidth.</p>
+</section>
+
+<!-- 12 -->
+<section class="scenario" id="s-multipart">
+<h3>12 · Multipart file upload <span class="muted">(<code>multipart</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>String boundary = "----poc" + UUID.randomUUID();
+// write "--boundary\r\nContent-Disposition: form-data;
+//   name=\"file\"; filename=\"hello.txt\"\r\n…" by hand
+HttpRequest.newBuilder(uri)
+  .header("Content-Type",
+          "multipart/form-data; boundary=" + boundary)
+  .POST(BodyPublishers.ofByteArray(body))</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>post.setEntity(MultipartEntityBuilder.create()
+    .addTextBody("description", "a test upload")
+    .addBinaryBody("file", bytes,
+        ContentType.TEXT_PLAIN, "hello.txt")
+    .build());</pre></div>
+</div>
+<div class="out"><pre>[both] status=200 parts=[description, file(file hello.txt)]</pre></div>
+<p class="take">The hand-written JDK version is about 15 lines and easy to get wrong: CRLFs, final boundary, escaping, streaming large files. Apache handles all of it.</p>
+</section>
+
+<!-- 13 -->
+<section class="scenario" id="s-pooling">
+<h3>13 · Connection pooling &amp; limits <span class="muted">(<code>pooling</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>// Internal pool. Only JVM-wide system properties:
+//  -Djdk.httpclient.connectionPoolSize=N
+//  -Djdk.httpclient.keepalive.timeout=S
+// No max-connections-per-host for HTTP/1.1.
+HttpClient.newBuilder()
+  .version(HttpClient.Version.HTTP_1_1).build();</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>PoolingHttpClientConnectionManagerBuilder.create()
+  .setMaxConnTotal(10)
+  .setMaxConnPerRoute(4)
+  .setDefaultConnectionConfig(ConnectionConfig.custom()
+      .setTimeToLive(TimeValue.ofMinutes(5))
+      .setValidateAfterInactivity(TimeValue.ofSeconds(10))
+      .build())
+  .build();
+cm.getTotalStats();  // leased/pending/available/max</pre></div>
+</div>
+<div class="out"><pre>[JDK]    20 sequential -&gt; 1 connection ; 20 concurrent -&gt; 20 connections
+[Apache] 20 sequential -&gt; 1 connection ; 20 concurrent -&gt; 4 connections (maxConnPerRoute=4)
+         pool stats now: [leased: 0; pending: 0; available: 4; max: 10]</pre></div>
+<p class="take"><strong>This is the main difference between the two clients.</strong> Under a burst, the JDK client opens as many HTTP/1.1 connections as there are in-flight requests
+  (see the benchmark: about 1,300 sockets for 2,000 requests). Apache queues requests behind a pool limit you configure, which protects you and the downstream service.
+  With the JDK client you would add a <code>Semaphore</code> or bulkhead yourself. HTTP/2 multiplexing reduces the problem when the server supports it.</p>
+</section>
+
+<!-- 14 -->
+<section class="scenario" id="s-errors">
+<h3>14 · Error handling <span class="muted">(<code>errors</code>)</span></h3>
+<div class="pair">
+<div><div class="label"><span class="tag jdk">JDK</span></div><pre>resp.statusCode();          // 404: no exception
+// connection refused -&gt; java.net.ConnectException
+// timeout            -&gt; HttpTimeoutException</pre></div>
+<div><div class="label"><span class="tag apache">Apache</span></div><pre>client.execute(get, r -&gt; r.getCode());   // 404: no exception
+client.execute(get, new BasicHttpClientResponseHandler());
+   // &gt;= 300 -&gt; HttpResponseException
+// connection refused -&gt; HttpHostConnectException</pre></div>
+</div>
+<p class="take">Both treat HTTP status codes as data and transport failures as <code>IOException</code>s. Apache also has a ready-made handler that throws on errors, if you prefer that style.</p>
+</section>
+
+<!-- ======================================================================= -->
+<h2 id="bench">6. Micro-benchmark</h2>
+<p>2,000 <code>GET /conn</code> requests to the embedded server on localhost, after warm-up. Two runs on the build machine (JDK 21.0.13, Linux):</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Client</th><th class="num">Sequential (ms)</th><th class="num">Concurrent (ms)</th><th class="num">TCP connections used (concurrent)</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag jdk">JDK</span> <code>send</code> / <code>sendAsync</code></td><td class="num">1,851 – 2,049</td><td class="num">1,310 – 1,361</td><td class="num">1,142 – 1,301</td></tr>
+    <tr><td><span class="tag apache">Apache</span> classic / async (maxConnPerRoute=50)</td><td class="num">968 – 1,081</td><td class="num">246 – 257</td><td class="num">50</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="callout"><strong>Read these with care.</strong> Localhost has no network latency, so the numbers mostly measure per-request client overhead. Against a real
+  remote service, network time dominates and the gap shrinks a lot. The connection count holds everywhere, though: the JDK client opened over a thousand sockets for one burst.
+  In production that can exhaust ephemeral ports or the server's connection limit. Run <code>java -jar target/http-clients-poc.jar bench</code> on your own hardware.</p>
+
+<!-- ======================================================================= -->
+<h2 id="decide">7. Decision guide</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>If your situation is…</th><th>Lean towards</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>A library or SDK you ship to others</td><td><span class="tag jdk">JDK</span></td><td>No transitive dependency forced on your users</td></tr>
+    <tr><td>CLI tools, scripts, small services, a few external API calls</td><td><span class="tag jdk">JDK</span></td><td>Simple, built in, good-enough defaults</td></tr>
+    <tr><td>HTTP/2-heavy traffic (gRPC-like, many parallel streams to one host)</td><td><span class="tag jdk">JDK</span></td><td>HTTP/2 by default on the same API; Apache needs the async client</td></tr>
+    <tr><td>High-throughput service-to-service calls over HTTP/1.1</td><td><span class="tag apache">Apache</span></td><td>Bounded pools, pool-wait timeout, eviction, stats</td></tr>
+    <tr><td>Calls to flaky dependencies</td><td><span class="tag apache">Apache</span></td><td>Built-in retry strategy honouring <code>Retry-After</code></td></tr>
+    <tr><td>Cross-cutting concerns (tracing, auth refresh, metrics)</td><td><span class="tag apache">Apache</span></td><td>First-class interceptor / exec-chain model</td></tr>
+    <tr><td>File uploads, legacy endpoints, gzip-heavy payloads</td><td><span class="tag apache">Apache</span></td><td>Multipart, transparent compression, Digest auth</td></tr>
+    <tr><td>Spring Boot <code>RestClient</code> / <code>RestTemplate</code></td><td>Either</td><td>Both plug in via a request factory; choose by the rows above</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Also consider: <strong>dependency hygiene.</strong> Apache is another artifact to keep patched, though it is mature and actively maintained.
+  <strong>Team familiarity</strong> matters too: Apache 4.x experience mostly carries over, but the 5.x package names (<code>org.apache.hc.*</code>) and APIs changed.
+  A thin wrapper interface over either client keeps the decision reversible.</p>
+
+<!-- ======================================================================= -->
+<h2 id="gotchas">8. Gotchas found while building this</h2>
+<ul>
+  <li><strong>Nagle's algorithm on the test server distorted the first benchmark.</strong> The JDK's built-in <code>HttpServer</code> writes headers and body separately.
+    Without <code>sun.net.httpserver.nodelay=true</code>, the Apache classic client hit roughly 40 ms per keep-alive request (82 s for 2,000 requests), and the JDK client did not.
+    The cause was server configuration, not either client. <code>LocalTestServer</code> now sets TCP_NODELAY. Before trusting any benchmark, check how its server is configured.</li>
+  <li><strong>JDK default version is HTTP/2.</strong> Over plain <code>http://</code>, the client sends an <code>Upgrade: h2c</code> request and falls back to HTTP/1.1.
+    Some proxies and old servers handle that upgrade badly, so pin <code>.version(HTTP_1_1)</code> if you see odd behaviour.</li>
+  <li><strong>Redirect defaults are opposite</strong>: JDK=never, Apache=follow.</li>
+  <li><strong>The JDK <code>timeout()</code> stops at response headers.</strong> A slow body can still hang the call. Apache's socket timeout covers idle time between bytes.</li>
+  <li><strong>The Apache async client needs <code>start()</code></strong>. If you forget it, the request fails instead of being sent.</li>
+  <li><strong>Reuse one client instance</strong> for each target or config with both libraries. This POC creates a client per scenario only to show each configuration on its own.</li>
+  <li><strong>Apache 5 deprecations:</strong> use <code>ConnectionConfig</code> for connect and socket timeouts (not <code>RequestConfig.setConnectTimeout</code>), and use response handlers
+    rather than <code>execute(request)</code> returning a raw response.</li>
+</ul>
+
+<footer>
+  POC built with JDK 21 and Apache HttpClient 5.4.1. All output on this page comes from <code>java -jar target/http-clients-poc.jar</code>.
+</footer>
+</div>
+</body>
+</html>
