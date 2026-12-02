@@ -15,7 +15,16 @@ public final class Out {
         System.out.printf("  [%s]%n", name);
     }
 
-    public static void info(String fmt, Object... args) {
+    public static void info(String message) {
+        System.out.println("      " + message);
+    }
+
+    // First argument split out so generic calls like info("%s", client.execute(req, handler)) infer T=String
+    // instead of being matched against the varargs array.
+    public static void info(String fmt, Object first, Object... rest) {
+        Object[] args = new Object[rest.length + 1];
+        args[0] = first;
+        System.arraycopy(rest, 0, args, 1, rest.length);
         System.out.println("      " + String.format(fmt, args));
     }
 

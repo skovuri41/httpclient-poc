@@ -22,6 +22,24 @@
             <artifactId>httpclient5</artifactId>
             <version>${httpclient5.version}</version>
         </dependency>
+        <!-- Fluent facade: Request.get(uri).execute().returnContent() -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5-fluent</artifactId>
+            <version>${httpclient5.version}</version>
+        </dependency>
+        <!-- Client-side HTTP cache (Cache-Control / ETag aware) -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5-cache</artifactId>
+            <version>${httpclient5.version}</version>
+        </dependency>
+        <!-- Reactive Streams adapters for the async client (version matches httpclient5's httpcore5) -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.core5</groupId>
+            <artifactId>httpcore5-reactive</artifactId>
+            <version>5.3.1</version>
+        </dependency>
         <!-- httpclient5 logs through SLF4J; silence it for clean demo output. -->
         <dependency>
             <groupId>org.slf4j</groupId>
